@@ -433,7 +433,7 @@ class Broker:
         busy = _busy_seconds(sid)
         try:
             if kind == "codex":
-                inject_codex_message(sid, text)
+                inject_codex_message(sid, text, codex_path=self.cfg.codex_path)
             else:
                 inject_user_message(sid, rec["messaging_socket"], rec["messaging_token"], text)
             log.info("injected -> %s (%d chars)", rec["label"], len(text))
@@ -570,7 +570,7 @@ class Broker:
                     continue
                 try:
                     if kind == "codex":
-                        inject_codex_message(sid, text)
+                        inject_codex_message(sid, text, codex_path=self.cfg.codex_path)
                     else:
                         inject_user_message(sid, sock, tok, text)
                 except (InjectError, CodexInjectError):

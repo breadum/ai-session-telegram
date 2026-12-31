@@ -25,6 +25,7 @@ class Config:
     # Telegram topic. Default: keep the topic (delete it later with /close or
     # `bridge prune`).
     delete_topic_on_end: bool = False
+    codex_path: str = ""
 
     @classmethod
     def load(cls) -> Config:

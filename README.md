@@ -189,6 +189,7 @@ What `bridge setup` writes to `~/.ai-session-telegram/config.json`:
 | `bot_token` | – | Telegram bot token |
 | `chat_id` | – | supergroup ID |
 | `delete_topic_on_end` | `false` | whether ending a session in the terminal also deletes its topic (Codex topics are always deleted when Codex reports `SessionEnd`) |
+| `codex_path` | empty | absolute path to the Codex CLI executable. An empty value uses the broker's `PATH`. |
 
 Can be overridden with the environment variables `AI_TG_BOT_TOKEN`,
 `AI_TG_CHAT_ID`, `AI_TG_DELETE_TOPIC_ON_END`.
@@ -301,9 +302,21 @@ the session transcript means `crossSessionInbound: accept` is missing.
 If `/status` shows `kind: claude`, it's going through socket/token logic it
 shouldn't be — restart `bridge` on the latest code, then give that session
 one more prompt to re-trigger registration (`SessionStart` fills in `kind`
-on re-registration). If that still doesn't fix it, check that `codex` is on
-the `PATH` of the user/shell running the broker, and that the hooks are
-trusted (`--dangerously-bypass-hook-trust`).
+on re-registration). Also check that the Codex hooks are trusted.
+
+If the bridge says `Queued for retry`, check the broker log for the error.
+A service can have a different `PATH` from your terminal. On Linux, macOS and
+Windows, set `codex_path` in `~/.ai-session-telegram/config.json` to the
+absolute path of a standalone Codex executable. Use the stable launcher path
+if the installer provides one. On Windows, use the native `codex.exe` and
+escape backslashes in JSON (for example, `"C:\\Tools\\Codex\\codex.exe"`).
+
+Run `uv run bridge check-codex` to verify that the selected CLI supports
+`queue`, then restart the broker to load a changed config. With an empty
+`codex_path`, the check uses the calling process's `PATH`, which can differ
+from the service's. If an update replaces the executable or retargets the
+launcher at the same configured path, the broker uses the updated version on
+its next call. Messages already queued for retry are retried automatically.
 
 **A reply shows up in the group's General topic**
 That session started before `bridge install-hooks` was run. Open a new

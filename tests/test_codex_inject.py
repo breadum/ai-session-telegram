@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 
 import pytest
@@ -11,6 +12,7 @@ from ai_session_telegram import paths
 from ai_session_telegram.codex_inject import (
     CodexInjectError,
     CodexSessionGoneError,
+    check_codex,
     inject_codex_message,
 )
 
@@ -86,3 +88,41 @@ def test_inject_raises_on_timeout(monkeypatch):
     monkeypatch.setattr(subprocess, "run", slow)
     with pytest.raises(CodexInjectError):
         inject_codex_message("sid-6", "hi")
+
+
+def test_configured_codex_path_must_be_absolute():
+    with pytest.raises(CodexInjectError, match="absolute executable path"):
+        check_codex("bin/codex")
+
+
+def test_missing_configured_codex_reports_path(tmp_path):
+    executable = str(tmp_path / "Codex CLI" / "codex.exe")
+    with pytest.raises(CodexInjectError, match="Codex CLI.*executable or its interpreter is missing"):
+        check_codex(executable)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="uses a POSIX executable symlink")
+def test_codex_recovers_when_stable_symlink_target_is_replaced(tmp_path, monkeypatch):
+    launcher = tmp_path / "codex"
+    marker = tmp_path / "version"
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setenv("CODEX_TEST_MARKER", str(marker))
+    for version in ("v1", "v2"):
+        release = tmp_path / version
+        release.write_text(
+            f'#!/bin/sh\nprintf "%s" "{version}" > "$CODEX_TEST_MARKER"\n', encoding="utf-8",
+        )
+        release.chmod(0o700)
+        launcher.unlink(missing_ok=True)
+        launcher.symlink_to(release)
+        inject_codex_message("sid-upgrade", "hello", codex_path=str(launcher))
+        assert marker.read_text(encoding="utf-8") == version
+        release.unlink()
+        with pytest.raises(CodexInjectError, match="executable or its interpreter is missing"):
+            check_codex(str(launcher))
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows-specific executable validation")
+def test_check_codex_rejects_windows_batch_wrapper(tmp_path):
+    with pytest.raises(CodexInjectError, match="native .exe on Windows"):
+        check_codex(str(tmp_path / "codex.cmd"))

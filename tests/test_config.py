@@ -15,6 +15,7 @@ def test_defaults():
     assert c.bot_token == ""
     assert c.chat_id == 0
     assert c.delete_topic_on_end is False
+    assert c.codex_path == ""
 
 
 def test_env_overrides(monkeypatch):
@@ -28,7 +29,8 @@ def test_env_overrides(monkeypatch):
 
 
 def test_save_roundtrip_and_perms(bridge_home):
-    c = Config(bot_token="s3cr3t", chat_id=-100123)
+    executable = str(bridge_home / "Codex CLI" / "codex.exe")
+    c = Config(bot_token="s3cr3t", chat_id=-100123, codex_path=executable)
     c.save()
     from ai_session_telegram.config import CONFIG_FILE
 
@@ -41,6 +43,7 @@ def test_save_roundtrip_and_perms(bridge_home):
     loaded = Config.load()
     assert loaded.bot_token == "s3cr3t"
     assert loaded.chat_id == -100123
+    assert loaded.codex_path == executable
 
 
 def test_validate_requires_token_and_chat():

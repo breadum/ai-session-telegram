@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 
 import fakes
 
@@ -383,7 +384,11 @@ def test_codex_topic_message_is_injected_via_codex_queue(monkeypatch):
     _mark_telegram_touched("cx1")
 
     calls = []
-    monkeypatch.setattr(broker, "inject_codex_message", lambda sid, text: calls.append((sid, text)))
+    def inject(sid, text, *, codex_path):
+        assert codex_path == ""
+        calls.append((sid, text))
+
+    monkeypatch.setattr(broker, "inject_codex_message", inject)
 
     b._handle_message({"message_thread_id": 101, "text": "run the build"})
     assert calls == [("cx1", "run the build")]
@@ -398,32 +403,41 @@ def test_codex_successful_injection_gets_no_reaction(monkeypatch):
     _register_codex()
     b._process_registrations()
     _mark_telegram_touched("cx1")
-    monkeypatch.setattr(broker, "inject_codex_message", lambda sid, text: None)
+    monkeypatch.setattr(broker, "inject_codex_message", lambda sid, text, **kwargs: None)
 
     b._handle_message({"message_thread_id": 101, "message_id": 555, "text": "run the build"})
     assert fake.reactions == []
 
 
-def test_codex_failed_injection_is_queued_for_retry(monkeypatch):
+def test_codex_failed_injection_is_queued_for_retry(monkeypatch, tmp_path):
     b, fake = fakes.install(monkeypatch)
+    b.cfg.codex_path = str(tmp_path / "Codex CLI" / "codex.exe")
+    monkeypatch.setenv("PATH", str(tmp_path))
     _register_codex()
     b._process_registrations()
     _mark_telegram_touched("cx1")
 
-    def boom(sid, text):
-        raise broker.CodexInjectError("codex CLI not found on PATH")
+    def missing(cmd, **kwargs):
+        assert cmd[0] == b.cfg.codex_path
+        raise FileNotFoundError
 
-    monkeypatch.setattr(broker, "inject_codex_message", boom)
+    monkeypatch.setattr(subprocess, "run", missing)
     b._handle_message({"message_thread_id": 101, "text": "later"})
 
     lines = paths.inbox_file("cx1").read_text().splitlines()
     assert json.loads(lines[0])["text"] == "later"
     assert any("retry" in t for _, t, *_ in fake.sent)
 
-    ok = []
-    monkeypatch.setattr(broker, "inject_codex_message", lambda sid, text: ok.append(text))
+    calls = []
+
+    def available(cmd, **kwargs):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", available)
     b._process_inbox()
-    assert ok == ["later"]
+    b._process_inbox()
+    assert calls == [[b.cfg.codex_path, "queue", "--thread", "cx1", "--message", "later"]]
     assert paths.inbox_file("cx1").read_text().strip() == ""
 
 
@@ -433,7 +447,7 @@ def test_codex_gone_session_deletes_stale_topic(monkeypatch):
     b._process_registrations()
     _mark_telegram_touched("cx1")
 
-    def gone(sid, text):
+    def gone(sid, text, **kwargs):
         raise broker.CodexSessionGoneError("no thread named cx1")
 
     monkeypatch.setattr(broker, "inject_codex_message", gone)
