@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 
 import fakes
 import pytest
@@ -54,6 +55,34 @@ def test_uninstall_hooks_default_agent_is_claude(monkeypatch):
 def test_install_hooks_rejects_unknown_agent():
     with pytest.raises(SystemExit):
         cli.main(["install-hooks", "--agent", "bogus"])
+
+
+def test_check_codex_uses_config_without_touching_queues(tmp_path, monkeypatch, capsys):
+    executable = str(tmp_path / "Codex CLI" / "codex.exe")
+    Config(codex_path=executable).save()
+    inbox = paths.inbox_file("cx")
+    inbox.write_text('{"text": "already queued"}\n', encoding="utf-8")
+
+    def run(cmd, **kwargs):
+        assert cmd == [executable, "queue", "--help"]
+        return subprocess.CompletedProcess(cmd, 0, stdout="Usage", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    cli.main(["check-codex"])
+
+    assert "Codex queue is available" in capsys.readouterr().out
+    assert inbox.read_text(encoding="utf-8") == '{"text": "already queued"}\n'
+    assert not paths.pending_file("cx").exists()
+
+
+def test_check_codex_reports_unsupported_queue(monkeypatch):
+    def run(cmd, **kwargs):
+        assert cmd == ["codex", "queue", "--help"]
+        return subprocess.CompletedProcess(cmd, 2, stdout="", stderr="unknown subcommand")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(SystemExit, match="unknown subcommand"):
+        cli.main(["check-codex"])
 
 
 def test_status_lists_sessions(bridge_home, capsys):

@@ -27,6 +27,7 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("restart", help="restart the broker daemon")
     sub.add_parser("run", help="run the broker in the foreground (debug)")
     sub.add_parser("status", help="show broker + session status")
+    sub.add_parser("check-codex", help="check that the configured Codex CLI supports queue")
     p_logs = sub.add_parser("logs", help="tail the broker log")
     p_logs.add_argument("-f", "--follow", action="store_true")
     p_install = sub.add_parser(
@@ -59,6 +60,7 @@ def main(argv: list[str] | None = None) -> None:
         "restart": cmd_restart,
         "run": cmd_run,
         "status": cmd_status,
+        "check-codex": cmd_check_codex,
         "logs": lambda: cmd_logs(args.follow),
         "install-hooks": lambda: cmd_install_hooks(args.agent),
         "uninstall-hooks": lambda: cmd_uninstall_hooks(args.agent),
@@ -145,6 +147,18 @@ def _mask(token: str) -> str:
 # --------------------------------------------------------------------------
 # daemon control
 # --------------------------------------------------------------------------
+
+
+def cmd_check_codex() -> None:
+    from .codex_inject import CodexInjectError, check_codex
+
+    codex_path = Config.load().codex_path
+    try:
+        check_codex(codex_path)
+    except CodexInjectError as e:
+        raise SystemExit(str(e)) from e
+    source = repr(codex_path) if codex_path else "codex on this process's PATH"
+    print(f"Codex queue is available via {source}.")
 
 
 def cmd_run() -> None:

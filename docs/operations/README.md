@@ -14,6 +14,21 @@ uv run bridge logs -f
 
 broker 코드를 변경한 뒤에는 플랫폼에 맞게 broker를 재시작한다. hook만 변경한 경우 hook은 다음 이벤트부터 다시 읽히므로 broker 재시작은 필요하지 않다.
 
+## Codex 실행 파일을 서비스에서 찾지 못할 때
+
+systemd, launchd, Task Scheduler의 실행 환경은 터미널에서 쓰는 `PATH`와 다를 수
+있다. 터미널에서는 Codex가 실행돼도 기존 standalone launcher의 링크가 끊어져 있으면
+서비스가 실행 파일을 찾지 못할 수 있다.
+
+1. broker 로그에서 `codex CLI not found on PATH` 또는 `cannot launch codex_path`를 확인한다.
+2. NVM 버전과 독립된 경로에 standalone Codex를 설치하거나 기존 launcher를 복구한다.
+   설치 관리자가 업데이트 때 유지하는 절대 경로를 `config.json`의 `codex_path`에
+   설정한다. Windows에서는 native `codex.exe`를 지정한다.
+3. `uv run bridge check-codex`로 `queue` 지원을 확인하고, 설정을 바꿨으면 서비스를
+   재시작한다. 같은 경로의 실행 파일만 복구했다면 다음 retry에서 다시 실행한다.
+4. broker 로그의 `retry-injected`와 대상 세션을 확인한다. `retry-injected`는 Codex CLI가
+   큐 등록에 성공했다는 뜻이므로 실제 메시지 수신은 대상 세션에서 확인한다.
+
 ## stale Codex session
 
 Codex가 종료됐지만 `SessionEnd` hook이 기록되지 않은 경우, Telegram topic이 잠시 남을 수 있다. 해당 topic에 메시지가 들어와 `codex queue`가 `no thread named`/unknown-thread 오류를 반환하면 broker는 이를 transient retry가 아닌 stale session으로 판정하고 topic과 runtime routing state를 정리한다.
