@@ -9,6 +9,6 @@
 ## Map
 
 - [Codebase architecture and runtime contracts](docs/codebase.md)
-- [User setup and commands](README.md)
+- [User setup and commands](docs/setup.md)
 - [Operational recovery](docs/operations/README.md)
 - [Windows compatibility decisions](docs/decisions/windows-compatibility.md)
