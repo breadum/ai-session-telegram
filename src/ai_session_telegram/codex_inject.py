@@ -75,9 +75,10 @@ def check_codex(codex_path: str) -> None:
 
 def inject_codex_message(
     sid: str, text: str, *, timeout: float = 10.0, codex_path: str = "",
+    message_id: int | None = None,
 ) -> None:
     """Queue one message, recording it as pending before calling Codex."""
-    paths.queue_pending(sid, text, match="exact")
+    paths.queue_pending(sid, text.strip(), match="exact", message_id=message_id)
     proc = _run_codex(codex_path, ["queue", "--thread", sid, "--message", text], timeout)
     if proc.returncode != 0:
         detail = _failure_detail(proc)

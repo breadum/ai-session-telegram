@@ -3,14 +3,12 @@
 Single long-running process. It is the *only* thing that talks to Telegram:
 
   * turns SessionStart registrations into forum topics
-  * long-polls getUpdates and injects each topic message into the matching
-    running Claude Code session over its [uds-messaging] socket
+  * long-polls getUpdates and injects each topic message into the matching session
   * ships outbox/<sid>/*.json (mirrored prompts + responses) back to the topic
   * handles /status /exit /title without touching the session
 
 Hooks never call Telegram and never block; they only read/write files under
-paths.ROOT. Delivery of a Telegram message into a session does not involve a
-hook at all — the broker connects to $CLAUDE_CODE_MESSAGING_SOCKET directly.
+paths.ROOT.
 """
 
 from __future__ import annotations
@@ -57,18 +55,8 @@ REMOTE_SESSION_NOTICE = (
     "like AskUserQuestion.\n\n"
 )
 
-# Reacted onto the user's own message once it's handed to the session, so
-# there's an immediate signal even when the reply itself is still a few
-# seconds out. Claude-only: its socket write either succeeds or raises, so
-# the reaction can honestly mean "received". Codex gets none — codex queue
-# succeeding just means the thread id was once real, not that a live session
-# picked the message up (see codex_inject.py), so it can't honestly claim
-# "received" either; a separate weaker "queued" reaction existed briefly but
-# was dropped as more confusing than useful. Telegram's reaction set is a
-# fixed, undocumented list, not "any emoji" — verified these against the
-# live Bot API (setMessageReaction) directly, since silent failure here
-# previously went unlogged and unnoticed. Confirmed invalid: 🐮 ⏳ ✅ ☑️ ✔️ 🐼
-# 🐨 🐸 🦊.
+# Claude acknowledges the socket handoff; Codex waits for UserPromptSubmit
+# because queue success alone gives no indication that the session picked it up.
 RECEIVED_REACTION = "👀"
 
 # Telegram's fixed set of forum-topic icon colors (createForumTopic's
@@ -120,11 +108,14 @@ def _locked(path: Path):
         yield
 
 
-def _inbox_append(sid: str, text: str) -> None:
+def _inbox_append(sid: str, text: str, *, message_id: int | None = None) -> None:
     """Queue a command that failed to inject, for retry on a later loop."""
     f = paths.inbox_file(sid)
+    item = {"text": text, "ts": _now()}
+    if message_id is not None:
+        item["message_id"] = message_id
     with _locked(f), f.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps({"text": text, "ts": _now()}, ensure_ascii=False) + "\n")
+        fh.write(json.dumps(item, ensure_ascii=False) + "\n")
 
 
 def _inbox_lines(sid: str) -> list[str]:
@@ -431,9 +422,12 @@ class Broker:
             _write_session(sid, rec)
 
         busy = _busy_seconds(sid)
+        message_id = msg.get("message_id")
         try:
             if kind == "codex":
-                inject_codex_message(sid, text, codex_path=self.cfg.codex_path)
+                inject_codex_message(
+                    sid, text, codex_path=self.cfg.codex_path, message_id=message_id,
+                )
             else:
                 inject_user_message(sid, rec["messaging_socket"], rec["messaging_token"], text)
             log.info("injected -> %s (%d chars)", rec["label"], len(text))
@@ -445,11 +439,10 @@ class Broker:
             self._cleanup_gone_codex_session(sid, rec, thread_id, e)
             return
         except (InjectError, CodexInjectError) as e:
-            _inbox_append(sid, text)
+            _inbox_append(sid, text, message_id=message_id if kind == "codex" else None)
             self._say(thread_id, "⚠️ Couldn't reach the session directly. Queued for retry.")
             log.warning("inject failed for %s: %s (queued)", rec["label"], e)
             return
-        message_id = msg.get("message_id")
         if message_id is not None and kind != "codex":
             self.tg.set_message_reaction(self.cfg.chat_id, message_id, RECEIVED_REACTION)
         if busy is not None:
@@ -564,13 +557,17 @@ class Broker:
             remaining = list(lines)
             for line in lines:
                 try:
-                    text = json.loads(line).get("text", "")
+                    item = json.loads(line)
+                    text = item.get("text", "")
                 except json.JSONDecodeError:
                     remaining.pop(0)
                     continue
                 try:
                     if kind == "codex":
-                        inject_codex_message(sid, text, codex_path=self.cfg.codex_path)
+                        inject_codex_message(
+                            sid, text, codex_path=self.cfg.codex_path,
+                            message_id=item.get("message_id"),
+                        )
                     else:
                         inject_user_message(sid, sock, tok, text)
                 except (InjectError, CodexInjectError):
@@ -601,6 +598,9 @@ class Broker:
                 _wipe_outbox(sid)
                 continue
             thread_id = rec["thread_id"]
+            for f in sdir.glob("*.received"):
+                self.tg.set_message_reaction(self.cfg.chat_id, int(f.stem), RECEIVED_REACTION)
+                f.unlink(missing_ok=True)
             for f in sorted([*sdir.glob("*.json"), *sdir.glob("*.txt")]):
                 role, text, ai_title = _read_outbox_item(f)
                 if role == "user":

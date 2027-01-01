@@ -9,6 +9,10 @@ import time
 from pathlib import Path
 
 import _bridge_common as bc
+import fakes
+import pytest
+
+from ai_session_telegram import broker, codex_inject, paths
 
 HOOKS = Path(__file__).resolve().parent.parent / "hooks"
 
@@ -395,6 +399,43 @@ def test_codex_user_prompt_submit_skips_pending_injection_echo(hook_env):
     assert not (bc.OUTBOX / "cx-D").exists()
     assert (bc.BUSY / "cx-D").exists()  # still starts a turn
     assert json.loads((bc.PENDING / "cx-D.json").read_text()) == []  # consumed
+
+
+@pytest.mark.parametrize("retry", [False, True])
+def test_codex_receipt_reacts_to_original_message_after_prompt_hook(monkeypatch, hook_env, retry):
+    b, fake = fakes.install(monkeypatch)
+    sid = "cx-receipt"
+    broker._write_session(sid, {"label": sid, "kind": "codex", "thread_id": 101})
+    paths.thread_file(101).write_text(sid)
+
+    def queue_failure(*args):
+        raise codex_inject.CodexInjectError("unavailable")
+
+    def queue_success(*args):
+        return subprocess.CompletedProcess([], 0)
+
+    monkeypatch.setattr(codex_inject, "_run_codex", queue_failure if retry else queue_success)
+    b._handle_message({"message_thread_id": 101, "message_id": 555, "text": "run the build  "})
+    if retry:
+        monkeypatch.setattr(codex_inject, "_run_codex", queue_success)
+        b._process_inbox()
+    b._process_outbox()
+    assert fake.reactions == []
+
+    # The session can be occupied for more than the ordinary echo timeout.
+    pending = paths.pending_file(sid)
+    items = json.loads(pending.read_text(encoding="utf-8"))
+    assert len(items) == 1
+    items[0]["ts"] -= 120
+    pending.write_text(json.dumps(items), encoding="utf-8")
+    fake.sent.clear()
+
+    event = {"session_id": sid, "prompt": broker.REMOTE_SESSION_NOTICE + "run the build  "}
+    assert run_hook("codex_user_prompt_submit.py", event, hook_env).returncode == 0
+    b._process_outbox()
+    b._process_outbox()
+    assert fake.reactions == [(-1001, 555, broker.RECEIVED_REACTION)]
+    assert fake.sent == []
 
 
 def test_codex_session_end_writes_end_file(hook_env):

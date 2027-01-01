@@ -22,7 +22,7 @@ The runtime root is shared by checkouts at `~/.ai-session-telegram` unless overr
 |---|---|
 | `register/<sid>.json` | Hook registration; includes agent kind and delivery details |
 | `sessions/<sid>.json` | Broker session and Telegram topic record |
-| `outbox/<sid>/` | Messages for Telegram (`user`, `assistant`, `note`, `event`) |
+| `outbox/<sid>/` | Messages for Telegram (`user`, `assistant`, `note`, `event`) and Codex receipt markers (`<message-id>.received`) |
 | `inbox/<sid>.jsonl` | Telegram messages awaiting injection or retry |
 | `busy/<sid>` | Marks a running turn |
 | `pending/<sid>.json` | Injected or dispatched prompt echoes awaiting consumption |
@@ -35,6 +35,7 @@ The broker's reader in `broker.py` and hook writer in `_bridge_common.py` must c
 - Claude `Agent`/`Task` and Codex agent dispatches are detected from native `PreToolUse` events and mirrored as `assistant`.
 - Their matching `UserPromptSubmit` echoes are consumed using pending markers. Every other prompt is `user`, regardless of its wording; do not infer authorship from text.
 - Telegram injections are also consumed from pending markers. Claude's peer-message preamble is only a fallback after a marker expires.
+- A matching Codex `UserPromptSubmit` queues a 👀 reaction to the original Telegram message. Pending markers with a Telegram message ID last one hour to allow for busy sessions.
 - `UserPromptSubmit` can represent machine activity as well as user input. `render.tidy_prompt` converts known machine turns to `event` or drops noise.
 - The role-to-icon mapping lives in `broker._ROLE_PREFIX`. Hook subprocess tests cover the role files.
 
