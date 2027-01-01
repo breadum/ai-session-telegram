@@ -8,7 +8,7 @@ to check progress, answer a question, or send the next task from your phone.
 The agents keep working in the sessions you already opened in Orca or a
 terminal on your computer.
 
-![Example Telegram group with separate Claude Code and Codex topics, with a test request labeled You and a reply labeled Codex.](docs/assets/telegram-session-example.webp)
+![One Telegram group with separate Claude Code and Codex topics. You ask Codex to run the tests, see its reply, and can type a follow-up in the message field.](docs/assets/telegram-session-example.webp)
 
 ## From your phone
 
