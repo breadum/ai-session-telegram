@@ -430,7 +430,7 @@ def test_codex_receipt_reacts_to_original_message_after_prompt_hook(monkeypatch,
     pending.write_text(json.dumps(items), encoding="utf-8")
     fake.sent.clear()
 
-    event = {"session_id": sid, "prompt": broker.REMOTE_SESSION_NOTICE + "run the build  "}
+    event = {"session_id": sid, "prompt": "run the build  "}
     assert run_hook("codex_user_prompt_submit.py", event, hook_env).returncode == 0
     b._process_outbox()
     b._process_outbox()

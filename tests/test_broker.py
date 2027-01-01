@@ -25,14 +25,6 @@ def _register_codex(sid="cx1"):
     }))
 
 
-def _mark_telegram_touched(sid="s1"):
-    """So a test can send a message without tripping the one-time remote-session
-    notice (see test_first_telegram_message_gets_remote_notice_once for that)."""
-    rec = broker._read_session(sid)
-    rec["telegram_touched"] = True
-    broker._write_session(sid, rec)
-
-
 def test_registration_creates_topic(monkeypatch):
     b, fake = fakes.install(monkeypatch)
     _register()
@@ -88,11 +80,10 @@ def test_startup_migrates_legacy_codex_topic_names(monkeypatch):
     assert fake.edited == [(-1001, 101, "proj …")]
 
 
-def test_topic_message_is_injected(monkeypatch):
+def test_first_claude_topic_message_is_injected_verbatim(monkeypatch):
     b, fake = fakes.install(monkeypatch)
     _register()
     b._process_registrations()
-    _mark_telegram_touched()
 
     calls = []
     monkeypatch.setattr(
@@ -109,7 +100,6 @@ def test_successful_injection_reacts_to_the_original_message(monkeypatch):
     b, fake = fakes.install(monkeypatch)
     _register()
     b._process_registrations()
-    _mark_telegram_touched()
     monkeypatch.setattr(broker, "inject_user_message", lambda sid, s, t, text: None)
 
     b._handle_message({"message_thread_id": 101, "message_id": 555, "text": "run the build"})
@@ -120,30 +110,10 @@ def test_no_message_id_is_fine_no_reaction_attempted(monkeypatch):
     b, fake = fakes.install(monkeypatch)
     _register()
     b._process_registrations()
-    _mark_telegram_touched()
     monkeypatch.setattr(broker, "inject_user_message", lambda sid, s, t, text: None)
 
     b._handle_message({"message_thread_id": 101, "text": "no message_id here"})
     assert fake.reactions == []
-
-
-def test_first_telegram_message_gets_remote_notice_once(monkeypatch):
-    b, fake = fakes.install(monkeypatch)
-    _register()
-    b._process_registrations()
-
-    calls = []
-    monkeypatch.setattr(
-        broker, "inject_user_message", lambda sid, s, t, text: calls.append((s, t, text))
-    )
-
-    b._handle_message({"message_thread_id": 101, "text": "first"})
-    b._handle_message({"message_thread_id": 101, "text": "second"})
-
-    first_text, second_text = calls[0][2], calls[1][2]
-    assert first_text == broker.REMOTE_SESSION_NOTICE + "first"
-    assert second_text == "second"  # not repeated
-    assert json.loads(paths.session_file("s1").read_text())["telegram_touched"] is True
 
 
 def _mark_busy(sid="s1"):
@@ -180,7 +150,6 @@ def test_failed_injection_is_queued_for_retry(monkeypatch):
     b, fake = fakes.install(monkeypatch)
     _register()
     b._process_registrations()
-    _mark_telegram_touched()
 
     def boom(*a):
         raise broker.InjectError("no socket")
@@ -377,11 +346,10 @@ def test_codex_registration_creates_topic_without_a_socket(monkeypatch):
     assert "goes straight into this session" in header  # can_inject even with no socket recorded
 
 
-def test_codex_topic_message_is_injected_via_codex_queue(monkeypatch):
+def test_first_codex_topic_message_is_injected_verbatim(monkeypatch):
     b, fake = fakes.install(monkeypatch)
     _register_codex()
     b._process_registrations()
-    _mark_telegram_touched("cx1")
 
     calls = []
     def inject(sid, text, *, codex_path, message_id):
@@ -401,7 +369,6 @@ def test_codex_failed_injection_is_queued_for_retry(monkeypatch, tmp_path):
     monkeypatch.setenv("PATH", str(tmp_path))
     _register_codex()
     b._process_registrations()
-    _mark_telegram_touched("cx1")
 
     def missing(cmd, **kwargs):
         assert cmd[0] == b.cfg.codex_path
@@ -431,7 +398,6 @@ def test_codex_gone_session_deletes_stale_topic(monkeypatch):
     b, fake = fakes.install(monkeypatch)
     _register_codex()
     b._process_registrations()
-    _mark_telegram_touched("cx1")
 
     def gone(sid, text, **kwargs):
         raise broker.CodexSessionGoneError("no thread named cx1")
