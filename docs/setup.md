@@ -1,7 +1,8 @@
 # Set up ai-session-telegram
 
 You'll need [uv](https://docs.astral.sh/uv/) and either Claude Code 2.x with
-a session messaging socket or Codex CLI with `codex queue`.
+a session messaging socket or Codex with `codex queue`. Sessions started in
+Orca use the same agent hooks as sessions started in a terminal.
 
 ## 1. Set up Telegram
 
@@ -25,7 +26,7 @@ the agent you use.
 | Agent | Command |
 | --- | --- |
 | Claude Code | `uv run bridge install-hooks --agent claude` |
-| Codex CLI | `uv run bridge install-hooks --agent codex` |
+| Codex | `uv run bridge install-hooks --agent codex` |
 | Both | `uv run bridge install-hooks --agent all` |
 
 ## 3. Start a session
@@ -35,7 +36,7 @@ Start the broker with `uv run bridge start`.
 - **Claude Code.** Add `"crossSessionInbound": "accept"` to the top level of
   `~/.claude/settings.json`, then open a new session. Claude Code creates its
   topic when the session starts.
-- **Codex CLI.** Open a new session and approve the installed hooks at the
+- **Codex.** Open a new session and approve the installed hooks at the
   trust prompt. Send a first prompt in Codex to register its topic.
 
 Open your session's topic and send a message. For unattended use, see [Agent permissions](#agent-permissions).
@@ -90,7 +91,7 @@ Messages from Telegram cannot approve an agent's local permission dialog.
   mode for tasks that need to run unattended. `acceptEdits` can cover edits
   in a trusted workspace. `--dangerously-skip-permissions` bypasses permission
   checks.
-- **Codex CLI** can run with `-a never` to skip interactive approval prompts
+- **Codex** can run with `-a never` to skip interactive approval prompts
   while keeping the sandbox. Approve the installed hooks separately when
   Codex prompts you to trust them. `--dangerously-bypass-approvals-and-sandbox`
   disables both controls.
