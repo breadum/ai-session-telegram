@@ -1,17 +1,31 @@
-# Windows 호환성 결정 및 학습 기록
+# Windows compatibility decisions
 
-이 문서는 `AGENTS.md`에 항상 필요한 현재 규칙과 분리한 Windows 호환성의 결정 근거다.
+This document records the rationale for the project's Windows compatibility
+choices.
 
-## 결정
+## Decisions
 
-- POSIX 전용 `fcntl`과 `os.kill(pid, 0)`을 각 모듈에서 반복하지 않고 `src/ai_session_telegram/_procutil.py`의 `locked()`와 `is_alive()`를 사용한다.
-- `hooks/_bridge_common.py`는 system Python으로 실행되는 독립 hook이므로 프로젝트 package를 import하지 않는다. 필요한 Windows lock 분기는 이 파일에 별도로 유지한다.
-- 파일을 읽고 쓰는 운영 데이터와 메시지에는 명시적 UTF-8 encoding을 사용한다. 테스트는 Windows locale 차이를 피하려고 CI에서 `PYTHONUTF8=1`을 사용한다.
-- Claude 주입은 `socket.AF_UNIX`가 없는 환경에서 명확한 `InjectError`를 반환한다. Codex 주입은 subprocess 기반이라 이 제약의 영향을 받지 않는다.
-- 서비스 설치는 `serviceinstall.py`가 플랫폼별 adapter를 선택한다. Linux는 systemd template, macOS는 launchd, Windows는 Task Scheduler를 사용한다.
+- Use `locked()` and `is_alive()` from `src/ai_session_telegram/_procutil.py`
+  for file locks and process checks. The helpers handle platform differences
+  around `fcntl` and `os.kill(pid, 0)`.
+- Keep the Windows locking logic in `hooks/_bridge_common.py` as well. The
+  hook runs under the system Python and must work without importing the project
+  package.
+- Use explicit UTF-8 encoding when reading or writing runtime data and
+  messages. CI runs the tests with `PYTHONUTF8=1` to account for Windows locale
+  differences.
+- Claude message injection raises `InjectError` with a clear message when
+  `socket.AF_UNIX` is unavailable. Codex injection uses a subprocess and works
+  independently of Unix socket support.
+- Use the platform's service manager. Linux uses a systemd unit template,
+  macOS uses launchd, and Windows uses Task Scheduler.
 
-## 근거와 한계
+## Evidence and limits
 
-GitHub Actions `windows-latest`가 encoding, `AF_UNIX`, process probe, service 명령의 문제를 발견했다. Windows 실제 장비에서의 end-to-end 검증은 아직 수행하지 않았으므로 CI matrix를 통과했다고 실제 운영 호환성이 완전히 증명되는 것은 아니다.
+The GitHub Actions `windows-latest` job exposed issues with encoding,
+`AF_UNIX`, process checks, and service commands. End-to-end behavior on a
+Windows machine remains unverified.
 
-변경 시 `tests/test_procutil.py`, `tests/test_serviceinstall.py`, `tests/test_hookinstall.py`, `tests/test_cli.py`와 CI의 Windows job을 함께 확인한다.
+When changing these paths, run `tests/test_procutil.py`,
+`tests/test_serviceinstall.py`, `tests/test_hookinstall.py`, and
+`tests/test_cli.py`, and check the Windows CI job.
