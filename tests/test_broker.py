@@ -384,29 +384,15 @@ def test_codex_topic_message_is_injected_via_codex_queue(monkeypatch):
     _mark_telegram_touched("cx1")
 
     calls = []
-    def inject(sid, text, *, codex_path):
+    def inject(sid, text, *, codex_path, message_id):
         assert codex_path == ""
+        assert message_id is None
         calls.append((sid, text))
 
     monkeypatch.setattr(broker, "inject_codex_message", inject)
 
     b._handle_message({"message_thread_id": 101, "text": "run the build"})
     assert calls == [("cx1", "run the build")]
-
-
-def test_codex_successful_injection_gets_no_reaction(monkeypatch):
-    # codex queue succeeding only means the thread id was once real, not that
-    # a live session is attached to pick the message up — Codex can't
-    # honestly claim "received", so it gets no reaction at all (a separate
-    # weaker "queued" reaction existed briefly but was dropped as confusing).
-    b, fake = fakes.install(monkeypatch)
-    _register_codex()
-    b._process_registrations()
-    _mark_telegram_touched("cx1")
-    monkeypatch.setattr(broker, "inject_codex_message", lambda sid, text, **kwargs: None)
-
-    b._handle_message({"message_thread_id": 101, "message_id": 555, "text": "run the build"})
-    assert fake.reactions == []
 
 
 def test_codex_failed_injection_is_queued_for_retry(monkeypatch, tmp_path):

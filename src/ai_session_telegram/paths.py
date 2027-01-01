@@ -72,10 +72,13 @@ def pending_file(sid: str) -> Path:
     return PENDING / f"{sid}.json"
 
 
-_PENDING_TTL_S = 60  # keep in sync with hooks/_bridge_common.py's reader
+_PENDING_TTL_S = 60
+_RECEIPT_TTL_S = 3600  # Keep both TTLs in sync with hooks/_bridge_common.py.
 
 
-def queue_pending(sid: str, text: str, *, match: str = "substring") -> None:
+def queue_pending(
+    sid: str, text: str, *, match: str = "substring", message_id: int | None = None,
+) -> None:
     """Record `text` as a known prompt so its UserPromptSubmit echo is not
     mirrored into the topic again. The default substring match handles Claude
     wrappers; use exact matching for Codex and agent dispatch prompts.
@@ -89,8 +92,23 @@ def queue_pending(sid: str, text: str, *, match: str = "substring") -> None:
         except json.JSONDecodeError:
             items = []
         now = time.time()
-        items = [it for it in items if now - it.get("ts", 0) < _PENDING_TTL_S]
-        items.append({"text": text, "ts": now, "match": match})
+        items = [
+            it for it in items
+            if now - it.get("ts", 0)
+            < (_RECEIPT_TTL_S if it.get("message_id") is not None else _PENDING_TTL_S)
+        ]
+        item = {"text": text, "ts": now, "match": match}
+        if message_id is not None:
+            # Refresh the existing marker in place on retry to preserve its order.
+            item["message_id"] = message_id
+            for index, previous in enumerate(items):
+                if previous.get("message_id") == message_id:
+                    items[index] = item
+                    break
+            else:
+                items.append(item)
+        else:
+            items.append(item)
         fh.seek(0)
         fh.truncate()
         fh.write(json.dumps(items, ensure_ascii=False))

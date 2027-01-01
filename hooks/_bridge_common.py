@@ -86,7 +86,8 @@ def queue_outbox(sid: str, role: str, text: str, *, ai_title: str = "") -> None:
 # injections, so its match may be a substring.
 # --------------------------------------------------------------------------
 
-_PENDING_TTL_S = 60  # keep in sync with paths.queue_pending's writer
+_PENDING_TTL_S = 60
+_RECEIPT_TTL_S = 3600  # Keep both TTLs in sync with paths.queue_pending's writer.
 
 
 def queue_pending(sid: str, prompt: str, *, match: str = "substring") -> None:
@@ -105,7 +106,7 @@ def queue_pending(sid: str, prompt: str, *, match: str = "substring") -> None:
             except json.JSONDecodeError:
                 items = []
             now = time.time()
-            items = [it for it in items if now - it.get("ts", 0) < _PENDING_TTL_S]
+            items = _fresh_pending(items, now)
             items.append({"text": prompt, "ts": now, "match": match})
             fh.seek(0)
             fh.truncate()
@@ -116,6 +117,14 @@ def queue_pending(sid: str, prompt: str, *, match: str = "substring") -> None:
                 msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
             else:
                 fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+def _fresh_pending(items: list[dict], now: float) -> list[dict]:
+    return [
+        it for it in items
+        if now - it.get("ts", 0)
+        < (_RECEIPT_TTL_S if it.get("message_id") is not None else _PENDING_TTL_S)
+    ]
 
 
 def consume_pending_injection(sid: str, prompt: str) -> bool:
@@ -133,14 +142,18 @@ def consume_pending_injection(sid: str, prompt: str) -> bool:
             items = json.loads(fh.read() or "[]")
         except json.JSONDecodeError:
             items = []
-        now = time.time()
-        items = [it for it in items if now - it.get("ts", 0) < _PENDING_TTL_S]
+        items = _fresh_pending(items, time.time())
         found = False
         for i, it in enumerate(items):
             text = it.get("text", "")
             # ponytail: exact text correlation; use event IDs when both hooks expose them.
             matched = text == prompt if it.get("match") == "exact" else text in prompt
             if text and matched:
+                message_id = it.get("message_id")
+                if type(message_id) is int and message_id > 0:
+                    outbox = OUTBOX / sid
+                    outbox.mkdir(parents=True, exist_ok=True)
+                    (outbox / f"{message_id}.received").touch()
                 items.pop(i)
                 found = True
                 break
