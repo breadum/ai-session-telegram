@@ -80,8 +80,8 @@ def queue_pending(
     sid: str, text: str, *, match: str = "substring", message_id: int | None = None,
 ) -> None:
     """Record `text` as a known prompt so its UserPromptSubmit echo is not
-    mirrored into the topic again. The default substring match handles Claude
-    wrappers; use exact matching for Codex and agent dispatch prompts.
+    mirrored into the topic again. Use `claude_peer` for Claude's wrapped
+    prompts and `exact` for Codex.
     """
     f = pending_file(sid)
     f.parent.mkdir(parents=True, exist_ok=True)

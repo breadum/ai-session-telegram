@@ -8,13 +8,9 @@ A message the user sent from Telegram also fires this hook (the broker injected
 it as a peer prompt). The broker already queued that text, so re-queuing it here
 would double-post it in the topic.
 
-`bc.consume_pending_injection` is the authoritative check for broker
-injections and prompts recorded by `agent_dispatch.py`; it uses bridge
-bookkeeping instead of guessing about Claude Code internals. `_is_peer_injection`
-below is kept only as a backstop for the case where the pending marker already
-expired (its TTL) or was never written for some other reason; a real bridge-caused
-duplicate mirror was traced back to relying on promptSource/origin/the text
-prefix alone, so don't remove the pending check in favor of just this.
+A pending marker identifies Telegram input within a peer prompt and lets
+the AskUserQuestion hook apply only to that turn. Peer prompts without a
+marker and prompts already mirrored by the agent dispatch hook are skipped.
 """
 
 from __future__ import annotations
@@ -47,8 +43,17 @@ def main() -> None:
     # act if the session is registered, or registration is still pending
     # (SessionStart fired, broker hasn't made the topic yet)
     if bc.session_file(sid).exists() or (bc.REGISTER / f"{sid}.json").exists():
-        bc.mark_busy(sid)  # a turn is now running; Stop clears it
-        if not (bc.consume_pending_injection(sid, prompt) or _is_peer_injection(ev, prompt)):
+        peer = _is_peer_injection(ev, prompt)
+        peer_body = None
+        if peer:
+            # shortcut: Claude's known peer envelopes, use source metadata when it identifies Telegram.
+            peer_body = prompt.partition("\n")[2].strip() if prompt.startswith(_PEER_PREFIXES) else prompt
+        matched = bc.consume_pending_injection(sid, prompt, peer_body=peer_body)
+        if peer and matched:
+            bc.mark_busy(sid, telegram=True)
+        elif not (matched or peer) or not (bc.BUSY / sid).exists():
+            bc.mark_busy(sid)
+        if not (matched or peer):
             bc.queue_outbox(sid, "user", prompt)
     bc.emit()
 

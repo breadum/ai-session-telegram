@@ -42,19 +42,6 @@ log = logging.getLogger("bridge.broker")
 POLL_TIMEOUT = 2
 SPECIAL = {"/status", "/sessions", "/help", "/exit", "/title"}
 
-# Prepended once to the first message ever injected from Telegram into a given
-# session — never again after that (see `telegram_touched` on the session
-# record). It becomes part of that session's own transcript, so later turns
-# (even ones typed at the desktop) still have it in context; that's what makes
-# "once touched from Telegram, stay in that mode" possible without a Claude
-# Code API to actually disable a tool from outside.
-REMOTE_SESSION_NOTICE = (
-    "[Remote session notice] This session is now also being operated remotely "
-    "via Telegram. The user may not be at their desktop, so from now on, ask "
-    "questions as plain text and wait for a reply instead of interactive UI "
-    "like AskUserQuestion.\n\n"
-)
-
 # Claude acknowledges the socket handoff; Codex waits for UserPromptSubmit
 # because queue success alone gives no indication that the session picked it up.
 RECEIVED_REACTION = "👀"
@@ -346,7 +333,6 @@ class Broker:
                 "thread_id": thread_id,
                 "status": "active",
                 "titled": False,
-                "telegram_touched": False,
                 "messaging_socket": req.get("messaging_socket", ""),
                 "messaging_token": req.get("messaging_token", ""),
                 "pid": req.get("pid", ""),
@@ -415,11 +401,6 @@ class Broker:
         if kind != "codex" and not (rec.get("messaging_socket") and rec.get("messaging_token")):
             self._say(thread_id, "This session has no socket info, so messages can't be injected (mirror-only).")
             return
-
-        if not rec.get("telegram_touched"):
-            text = REMOTE_SESSION_NOTICE + text
-            rec["telegram_touched"] = True
-            _write_session(sid, rec)
 
         busy = _busy_seconds(sid)
         message_id = msg.get("message_id")

@@ -163,8 +163,11 @@ seconds. Once it's actually been delivered, your message gets a 👀 reaction
 session is busy, you also get a note that it'll be handled once the current
 turn finishes.
 
-When a session is waiting on input (an `AskUserQuestion`, say), it shows up
-as `🔔`. Just write your answer in the topic.
+During a turn started from Telegram, the Claude hook blocks
+`AskUserQuestion` and tells Claude to ask in plain text. Reply in the topic.
+Turns started in Claude Code can still use interactive questions.
+After updating an existing install, rerun `uv run bridge install-hooks`
+and start a new Claude Code session to load the new hook.
 
 ### Topic commands
 
@@ -225,9 +228,9 @@ changing just the hooks.
 
 ### Claude Code
 
-A message the broker injects arrives at the session as a peer message —
-treated as coming from another Claude session, not a human-typed prompt. So
-running unattended needs two things.
+The broker sends your Telegram text as a peer message. Claude Code adds the
+`Another Claude session sent a message` heading and permission guidance
+around it on each delivery. Running unattended needs two things.
 
 **`crossSessionInbound: accept`** in `~/.claude/settings.json`. By default,
 a session that skips prompts won't let an unattested sender inject a

@@ -28,26 +28,27 @@ from pathlib import Path
 CLAUDE_SETTINGS = Path.home() / ".claude" / "settings.json"
 CODEX_SETTINGS = Path.home() / ".codex" / "hooks.json"
 
-# event name -> (hook script filename, timeout, optional matcher)
+# (event name, matcher) -> hook script filename
 # Every hook is non-blocking: it drops a file under paths.ROOT and exits, so the
 # default timeout is plenty.
 CLAUDE_HOOKS = {
-    "SessionStart": ("session_start.py", None),
-    "UserPromptSubmit": ("user_prompt_submit.py", None),
-    "Stop": ("stop.py", None),
-    "SessionEnd": ("session_end.py", None),
-    "Notification": ("notification.py", None),
-    "PreToolUse": ("agent_dispatch.py", None, "Agent|Task"),
+    ("SessionStart", None): "session_start.py",
+    ("UserPromptSubmit", None): "user_prompt_submit.py",
+    ("Stop", None): "stop.py",
+    ("SessionEnd", None): "session_end.py",
+    ("Notification", None): "notification.py",
+    ("PreToolUse", "Agent|Task"): "agent_dispatch.py",
+    ("PreToolUse", "AskUserQuestion"): "ask_user_question.py",
 }
 
 CODEX_HOOKS = {
-    "SessionStart": ("codex_session_start.py", None),
-    "UserPromptSubmit": ("codex_user_prompt_submit.py", None),
-    "Stop": ("codex_stop.py", None),
-    "SessionEnd": ("codex_session_end.py", None),
-    "PermissionRequest": ("codex_permission_request.py", None),
+    ("SessionStart", None): "codex_session_start.py",
+    ("UserPromptSubmit", None): "codex_user_prompt_submit.py",
+    ("Stop", None): "codex_stop.py",
+    ("SessionEnd", None): "codex_session_end.py",
+    ("PermissionRequest", None): "codex_permission_request.py",
     # Codex's matcher alias `Agent` also matches the canonical `spawn_agent` name.
-    "PreToolUse": ("agent_dispatch.py", None, "Agent"),
+    ("PreToolUse", "Agent"): "agent_dispatch.py",
 }
 
 
@@ -87,7 +88,7 @@ def _is_ours(entry: dict) -> bool:
     return False
 
 
-def _install(settings: Path, hook_map: dict[str, tuple]) -> None:
+def _install(settings: Path, hook_map: dict[tuple[str, str | None], str]) -> None:
     if not settings.exists():
         settings.parent.mkdir(parents=True, exist_ok=True)
         settings.write_text("{}\n", encoding="utf-8")
@@ -95,24 +96,21 @@ def _install(settings: Path, hook_map: dict[str, tuple]) -> None:
     data = _load(settings)
     hooks = data.setdefault("hooks", {})
 
-    for event, config in hook_map.items():
-        script, timeout, *matchers = config
+    for event in dict.fromkeys(event for event, _ in hook_map):
         groups = hooks.setdefault(event, [])
         groups[:] = [g for g in groups if not _is_ours(g)]  # drop stale versions
-        hook_entry: dict = {"type": "command", "command": _command_for(script)}
-        if timeout is not None:
-            hook_entry["timeout"] = timeout
-        group = {"hooks": [hook_entry]}
-        if matchers:
-            group["matcher"] = matchers[0]
-        groups.append(group)
-        print(f"  + {event}: {_command_for(script)}"
-              + (f"  (timeout {timeout}s)" if timeout else ""))
+    for (event, matcher), script in hook_map.items():
+        command = _command_for(script)
+        group = {"hooks": [{"type": "command", "command": command}]}
+        if matcher:
+            group["matcher"] = matcher
+        hooks[event].append(group)
+        print(f"  + {event}: {command}")
 
     settings.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
-def _uninstall(settings: Path, hook_map: dict[str, tuple]) -> None:
+def _uninstall(settings: Path, hook_map: dict[tuple[str, str | None], str]) -> None:
     if not settings.exists():
         print(f"no {settings}")
         return
@@ -120,7 +118,7 @@ def _uninstall(settings: Path, hook_map: dict[str, tuple]) -> None:
     data = _load(settings)
     hooks = data.get("hooks", {})
     removed = 0
-    for event in hook_map:
+    for event in dict.fromkeys(event for event, _ in hook_map):
         groups = hooks.get(event, [])
         before = len(groups)
         groups[:] = [g for g in groups if not _is_ours(g)]

@@ -152,6 +152,39 @@ def test_user_prompt_submit_skips_peer_injection_echo(hook_env):
     assert (bc.BUSY / "sess-P").exists()
 
 
+def test_ask_user_question_is_blocked_only_during_telegram_turns(hook_env):
+    sid = "sess-questions"
+    text = "그래?"
+    wrapped = (
+        f"Another Claude session sent a message while you were working:\n{text}\n\n"
+        "This came from another Claude session."
+    )
+    bc.write_json_atomic(bc.session_file(sid), {"session_id": sid})
+
+    def call(script, **event):
+        result = run_hook(script + ".py", {"session_id": sid, **event}, hook_env)
+        assert result.returncode == 0, result.stderr
+        return json.loads(result.stdout)
+
+    paths.queue_pending(sid, text, match="claude_peer")
+    call("user_prompt_submit", prompt=text)
+    assert call("ask_user_question", tool_name="AskUserQuestion") == {}
+    call("user_prompt_submit", prompt=wrapped)
+    decision = call("ask_user_question", tool_name="AskUserQuestion")
+    assert decision["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert "plain text" in decision["hookSpecificOutput"]["permissionDecisionReason"]
+    assert call("ask_user_question", tool_name="Bash") == {}
+    call("user_prompt_submit", prompt=text)
+    assert call("ask_user_question", tool_name="AskUserQuestion") == {}
+
+    paths.queue_pending(sid, text, match="claude_peer")
+    call("user_prompt_submit", prompt=wrapped)
+    call("stop")
+    assert call("ask_user_question", tool_name="AskUserQuestion") == {}
+
+    call("user_prompt_submit", prompt=wrapped)
+    assert call("ask_user_question", tool_name="AskUserQuestion") == {}
+
 
 def test_claude_agent_dispatch_is_assistant_and_echo_is_skipped(hook_env):
     bc.write_json_atomic(bc.REGISTER / "claude-parent.json", {"session_id": "claude-parent"})
@@ -430,7 +463,7 @@ def test_codex_receipt_reacts_to_original_message_after_prompt_hook(monkeypatch,
     pending.write_text(json.dumps(items), encoding="utf-8")
     fake.sent.clear()
 
-    event = {"session_id": sid, "prompt": broker.REMOTE_SESSION_NOTICE + "run the build  "}
+    event = {"session_id": sid, "prompt": "run the build  "}
     assert run_hook("codex_user_prompt_submit.py", event, hook_env).returncode == 0
     b._process_outbox()
     b._process_outbox()

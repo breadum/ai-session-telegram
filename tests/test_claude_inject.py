@@ -11,6 +11,7 @@ import uuid
 
 import pytest
 
+from ai_session_telegram import paths
 from ai_session_telegram.claude_inject import InjectError, inject_user_message
 
 
@@ -67,6 +68,9 @@ def test_inject_sends_auth_then_user_frame():
             "type": "user",
             "message": {"role": "user", "content": "run the tests"},
         }
+        [pending] = json.loads(paths.pending_file("sid1").read_text(encoding="utf-8"))
+        assert pending["text"] == "run the tests"
+        assert pending["match"] == "claude_peer"
     finally:
         if os.path.exists(path):
             os.unlink(path)
