@@ -44,14 +44,13 @@ def inject_user_message(
 
     Records `text` as pending first (paths.queue_pending) so the echoed
     UserPromptSubmit — Claude Code wraps a peer-injected message before the
-    hook sees it, so hooks/_bridge_common.py's consume_pending_injection
-    matches on substring, not the exact original text — isn't mirrored back
-    into the topic a second time, even if the socket write below then fails.
+    hook sees it, so the hook matches the text inside Claude's peer envelope.
+    This identifies a Telegram turn and avoids mirroring its input twice.
     """
     if not sock_path or not token:
         raise InjectError("missing socket path or token for this session")
 
-    paths.queue_pending(sid, text)
+    paths.queue_pending(sid, text, match="claude_peer")
 
     af_unix = getattr(socket, "AF_UNIX", None)
     if af_unix is None:

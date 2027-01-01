@@ -163,9 +163,11 @@ seconds. Once it's actually been delivered, your message gets a 👀 reaction
 session is busy, you also get a note that it'll be handled once the current
 turn finishes.
 
-Questions asked in plain text can be answered in the topic. Interactive
-Claude prompts such as `AskUserQuestion` may appear as `🔔` notifications
-and need a response in Claude Code itself.
+During a turn started from Telegram, the Claude hook blocks
+`AskUserQuestion` and tells Claude to ask in plain text. Reply in the topic.
+Turns started in Claude Code can still use interactive questions.
+After updating an existing install, rerun `uv run bridge install-hooks`
+and start a new Claude Code session to load the new hook.
 
 ### Topic commands
 

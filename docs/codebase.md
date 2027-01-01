@@ -34,7 +34,7 @@ The broker's reader in `broker.py` and hook writer in `_bridge_common.py` must c
 
 - Claude `Agent`/`Task` and Codex agent dispatches are detected from native `PreToolUse` events and mirrored as `assistant`.
 - Their matching `UserPromptSubmit` echoes are consumed using pending markers. Every other prompt is `user`, regardless of its wording; do not infer authorship from text.
-- Telegram injections are also consumed from pending markers. Claude's peer-message preamble is only a fallback after a marker expires.
+- Claude matches Telegram pending markers against the body of peer messages. A match marks the current busy turn as coming from Telegram, so `PreToolUse` can deny `AskUserQuestion` and request a plain-text question. A desktop prompt replaces the marker, and `Stop` clears it. Unmatched peer messages still skip mirroring.
 - A matching Codex `UserPromptSubmit` queues a 👀 reaction to the original Telegram message. Pending markers with a Telegram message ID last one hour to allow for busy sessions.
 - `UserPromptSubmit` can represent machine activity as well as user input. `render.tidy_prompt` converts known machine turns to `event` or drops noise.
 - The role-to-icon mapping lives in `broker._ROLE_PREFIX`. Hook subprocess tests cover the role files.

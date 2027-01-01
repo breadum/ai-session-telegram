@@ -23,12 +23,15 @@ def test_install_creates_file_and_all_events(monkeypatch, tmp_path):
     hookinstall.install()
 
     data = json.loads(claude.read_text())
-    assert set(data["hooks"]) == set(hookinstall.CLAUDE_HOOKS)
-    for event, config in hookinstall.CLAUDE_HOOKS.items():
-        script, _timeout, *matchers = config
-        [group] = data["hooks"][event]
-        if matchers:
-            assert group["matcher"] == matchers[0]
+    groups = {
+        (event, group.get("matcher")): group
+        for event, entries in data["hooks"].items()
+        for group in entries
+    }
+    assert groups.keys() == hookinstall.CLAUDE_HOOKS.keys()
+    assert ("PreToolUse", "AskUserQuestion") in groups
+    for key, script in hookinstall.CLAUDE_HOOKS.items():
+        group = groups[key]
         [entry] = group["hooks"]
         assert script in entry["command"]  # not endswith: Windows quotes the path
 
@@ -48,11 +51,9 @@ def test_install_backs_up_existing_file(monkeypatch, tmp_path):
 def test_install_is_idempotent(monkeypatch, tmp_path):
     claude, _ = _patch_settings(monkeypatch, tmp_path)
     hookinstall.install()
+    installed = json.loads(claude.read_text())
     hookinstall.install()
-
-    data = json.loads(claude.read_text())
-    for event in hookinstall.CLAUDE_HOOKS:
-        assert len(data["hooks"][event]) == 1
+    assert json.loads(claude.read_text()) == installed
 
 
 def test_install_preserves_foreign_hook_entries(monkeypatch, tmp_path):
@@ -94,12 +95,11 @@ def test_codex_install_uses_codex_hooks_and_file(monkeypatch, tmp_path):
     hookinstall.install_codex()
 
     data = json.loads(codex.read_text())
-    assert set(data["hooks"]) == set(hookinstall.CODEX_HOOKS)
-    for event, config in hookinstall.CODEX_HOOKS.items():
-        script, _timeout, *matchers = config
+    assert set(data["hooks"]) == {event for event, _ in hookinstall.CODEX_HOOKS}
+    assert [group["matcher"] for group in data["hooks"]["PreToolUse"]] == ["Agent"]
+    for (event, matcher), script in hookinstall.CODEX_HOOKS.items():
         [group] = data["hooks"][event]
-        if matchers:
-            assert group["matcher"] == matchers[0]
+        assert group.get("matcher") == matcher
         [entry] = group["hooks"]
         assert script in entry["command"]  # not endswith: Windows quotes the path
 

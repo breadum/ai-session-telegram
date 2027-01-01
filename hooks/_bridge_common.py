@@ -40,7 +40,7 @@ SESSIONS = ROOT / "sessions"
 OUTBOX = ROOT / "outbox"
 END = ROOT / "end"
 BUSY = ROOT / "busy"          # <sid> present = a turn is in progress
-PENDING = ROOT / "pending"    # <sid>.json = texts the broker just queued into Codex
+PENDING = ROOT / "pending"    # <sid>.json = prompts awaiting their hook echo
 
 
 def ensure_dirs() -> None:
@@ -52,10 +52,10 @@ def session_file(sid: str) -> Path:
     return SESSIONS / f"{sid}.json"
 
 
-def mark_busy(sid: str) -> None:
+def mark_busy(sid: str, *, telegram: bool = False) -> None:
     """A turn just started for this session."""
     BUSY.mkdir(parents=True, exist_ok=True)
-    (BUSY / sid).write_text(ts())
+    (BUSY / sid).write_text("telegram" if telegram else ts())
 
 
 def clear_busy(sid: str) -> None:
@@ -82,10 +82,11 @@ def queue_outbox(sid: str, role: str, text: str, *, ai_title: str = "") -> None:
 #
 # Hook payloads do not reliably identify a prompt's origin. Agent dispatch
 # prompts and broker injections are marked before delivery; matching echoes
-# are consumed instead of being mirrored a second time. Claude wraps broker
-# injections, so its match may be a substring.
+# are consumed instead of being mirrored a second time. Broker injections into
+# Claude match the body of a peer prompt. Older markers use substring matching.
 # --------------------------------------------------------------------------
 
+# shortcut: Claude Telegram origin expires with the pending echo, use a delivery ID when available.
 _PENDING_TTL_S = 60
 _RECEIPT_TTL_S = 3600  # Keep both TTLs in sync with paths.queue_pending's writer.
 
@@ -127,7 +128,7 @@ def _fresh_pending(items: list[dict], now: float) -> list[dict]:
     ]
 
 
-def consume_pending_injection(sid: str, prompt: str) -> bool:
+def consume_pending_injection(sid: str, prompt: str, *, peer_body: str | None = None) -> bool:
     """Remove one matching pending prompt entry; prune stale entries meanwhile."""
     f = PENDING / f"{sid}.json"
     if not f.exists():
@@ -146,8 +147,16 @@ def consume_pending_injection(sid: str, prompt: str) -> bool:
         found = False
         for i, it in enumerate(items):
             text = it.get("text", "")
-            # ponytail: exact text correlation; use event IDs when both hooks expose them.
-            matched = text == prompt if it.get("match") == "exact" else text in prompt
+            match = it.get("match")
+            if match == "claude_peer":
+                matched = peer_body is not None and (
+                    peer_body == text.strip()
+                    or peer_body.startswith(text.strip() + "\n\nThis came from ")
+                )
+            elif match == "exact":
+                matched = text == prompt
+            else:
+                matched = text in prompt
             if text and matched:
                 message_id = it.get("message_id")
                 if type(message_id) is int and message_id > 0:
